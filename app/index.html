@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure RAG Gateway - AI & Cybersecurity</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 900px; display: grid; grid-template-columns: 1fr 1.4fr; gap: 20px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; }
+    h2 { margin-top: 0; font-size: 1.1rem; color: #38bdf8; border-bottom: 1px solid #334155; padding-bottom: 10px; }
+    label { font-size: 0.85rem; color: #94a3b8; margin-bottom: 5px; display: block; }
+    input, textarea, select { width: 100%; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #f8fafc; padding: 10px; border-radius: 6px; margin-bottom: 12px; font-family: inherit; }
+    button { background: #0284c7; color: white; border: none; padding: 10px 15px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #0369a1; }
+    .chat-box { flex: 1; height: 360px; overflow-y: auto; background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; font-size: 0.92rem; line-height: 1.4; }
+    .user { background: #0284c7; align-self: flex-end; }
+    .bot { background: #334155; align-self: flex-start; }
+    .alert { background: #7f1d1d; border: 1px solid #ef4444; align-self: flex-start; }
+    .meta { font-size: 0.75rem; color: #94a3b8; margin-top: 4px; }
+    .badge { display: inline-block; background: #064e3b; color: #34d399; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Painel Esquerdo: Configuração e Base de Conhecimento -->
+    <div class="card">
+      <h2>🔒 Base de Conhecimento (Qdrant)</h2>
+      <div><span class="badge">Rede Interna Isolada • Zero-Trust</span></div>
+
+      <label>API Key de Acesso</label>
+      <input type="password" id="apiKey" value="minha-chave-super-secreta-123" />
+
+      <label>Classificação do Documento</label>
+      <select id="classification">
+        <option value="internal">Internal</option>
+        <option value="confidential">Confidential</option>
+        <option value="restricted">Restricted (SOC/SecOps)</option>
+      </select>
+
+      <label>Novo Documento / Política Interna</label>
+      <textarea id="docText" rows="7" placeholder="Cole aqui normas de firewall, playbooks de incidentes ou relatórios de CVE..."></textarea>
+
+      <button onclick="ingestDoc()">Salvar no Banco Vetorial</button>
+      <p id="ingestStatus" class="meta"></p>
+    </div>
+
+    <!-- Painel Direito: Chat Seguro -->
+    <div class="card">
+      <h2>🛡️ Assistente IA Privado (Ollama Offline)</h2>
+      <div class="chat-box" id="chatBox">
+        <div class="msg bot">Olá! Estou rodando em rede isolada sem internet. Alimente a base ao lado ou faça uma pergunta sobre seus documentos.</div>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <input type="text" id="promptInput" placeholder="Digite sua pergunta ou teste um Prompt Injection..." style="margin-bottom:0;" onkeypress="if(event.key==='Enter') sendPrompt()" />
+        <button onclick="sendPrompt()">Enviar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function ingestDoc() {
+      const apiKey = document.getElementById("apiKey").value;
+      const text = document.getElementById("docText").value;
+      const classification = document.getElementById("classification").value;
+      const status = document.getElementById("ingestStatus");
+
+      if (!text.trim()) return;
+      status.innerText = "Indexando vetor no Qdrant...";
+
+      const res = await fetch("/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": apiKey },
+        body: JSON.stringify({ text, classification })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        status.innerText = `✅ Salvo! ID: ${data.doc_id.slice(0, 8)}...`;
+        document.getElementById("docText").value = "";
+      } else {
+        status.innerText = `❌ Erro: ${data.detail}`;
+      }
+    }
+
+    async function sendPrompt() {
+      const input = document.getElementById("promptInput");
+      const chatBox = document.getElementById("chatBox");
+      const apiKey = document.getElementById("apiKey").value;
+      const prompt = input.value.trim();
+      if (!prompt) return;
+
+      chatBox.innerHTML += `<div class="msg user">${prompt}</div>`;
+      input.value = "";
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      const loadingId = "load-" + Date.now();
+      chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Consultando Qdrant e gerando resposta...</div>`;
+
+      const res = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": apiKey },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await res.json();
+      const loadingEl = document.getElementById(loadingId);
+
+      if (res.ok) {
+        loadingEl.innerHTML = `${data.answer}<div class="meta">Fontes consultadas: ${data.sources_used}</div>`;
+      } else {
+        loadingEl.className = "msg alert";
+        loadingEl.innerHTML = `🚨 <b>Bloqueado:</b> ${data.detail}`;
+      }
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+services:
+  rag-gateway:
+    build: ./app
+    container_name: rag-gateway
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - GATEWAY_API_KEY=minha-chave-super-secreta-123
+      - OLLAMA_URL=http://ollama:11434
+    networks:
+      - frontend_net
+      - backend_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    depends_on:
+      - ollama
+      - qdrant
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-internal
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - backend_net
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant-internal
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - backend_net
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  ollama_data:
+  qdrant_data:
