@@ -14,11 +14,11 @@
     button { background: #0284c7; color: white; border: none; padding: 10px 15px; border-radius: 6px; cursor: pointer; font-weight: 600; }
     button:hover { background: #0369a1; }
     .chat-box { flex: 1; height: 360px; overflow-y: auto; background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
-    .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; font-size: 0.92rem; line-height: 1.4; }
+    .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; font-size: 0.92rem; line-height: 1.4; white-space: pre-wrap; }
     .user { background: #0284c7; align-self: flex-end; }
     .bot { background: #334155; align-self: flex-start; }
     .alert { background: #7f1d1d; border: 1px solid #ef4444; align-self: flex-start; }
-    .meta { font-size: 0.75rem; color: #94a3b8; margin-top: 4px; }
+    .meta { font-size: 0.75rem; color: #94a3b8; margin-top: 6px; }
     .badge { display: inline-block; background: #064e3b; color: #34d399; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; margin-bottom: 10px; }
   </style>
 </head>
@@ -95,22 +95,39 @@
       chatBox.scrollTop = chatBox.scrollHeight;
 
       const loadingId = "load-" + Date.now();
-      chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Consultando Qdrant e gerando resposta...</div>`;
+      chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Consultando Qdrant...</div>`;
+      const loadingEl = document.getElementById(loadingId);
 
       const res = await fetch("/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": apiKey },
         body: JSON.stringify({ prompt })
       });
-      const data = await res.json();
-      const loadingEl = document.getElementById(loadingId);
 
-      if (res.ok) {
-        loadingEl.innerHTML = `${data.answer}<div class="meta">Fontes consultadas: ${data.sources_used}</div>`;
-      } else {
+      if (!res.ok) {
+        const data = await res.json();
         loadingEl.className = "msg alert";
         loadingEl.innerHTML = `🚨 <b>Bloqueado:</b> ${data.detail}`;
+        chatBox.scrollTop = chatBox.scrollHeight;
+        return;
       }
+
+      const sourcesUsed = res.headers.get("X-Sources-Used") || "0";
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let fullText = "";
+
+      loadingEl.innerText = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        fullText += decoder.decode(value, { stream: true });
+        loadingEl.innerText = fullText;
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      loadingEl.innerHTML += `<div class="meta">Fontes consultadas: ${sourcesUsed}</div>`;
       chatBox.scrollTop = chatBox.scrollHeight;
     }
   </script>
